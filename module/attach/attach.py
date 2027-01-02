@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Takes over the virtax_host that runs on this server, with the machines on it, and gives it back.
 
-usage: sudo attach.py on [--wait SECONDS] [--watch MINUTES]      takes over: memory is repaired and the module's code can be replaced
+usage: sudo attach.py on [--wait SECONDS] [--watch MINUTES] [--strict]      takes over: memory is repaired and the module's code can be replaced
        sudo attach.py off [--wait SECONDS] [--lost]      gives it back to virtax's own code
        sudo attach.py status                 how things are
 
 `on` may be asked again at any time: it goes on from where things stand. Ctrl-C while it waits takes everything back.
 With --watch our code stays on trial for so many minutes more: each page is compared, and at the first wrong one virtax's own code
 comes back by itself. The repair starts after that time. It ends when the time is over, so keep the connection, or start it with nohup.
+With --strict our code is kept only when the trial compared at least one page, and each look could tell that its page was right. Else all
+is taken back, with 3. It goes together with --watch. It is a rule of this program, and the kernel does not enforce it: the program looks just
+before each `confirm` and once just after. A wrong page that is counted later is missed, and after `confirm` no wrong page brings virtax's
+own code back by itself. So is a check_trial that is switched off and on again between two looks. Who writes `confirm` by hand is not held to it.
 It ends with 0: done. 3: refused, and nothing is changed. 1: it failed on the way, and the text says how things are.
 status ends with 0 only when the module is attached and the repair is on."""
 import argparse
@@ -36,6 +40,9 @@ SPARES, PAUSE = 30, 6             # seconds to wait for spares at most, and with
 LEAVE = 60                        # seconds that virtax's own code gets to let go of its calls: it does not hear that it should
 SELF_UNDO = 60                    # seconds after which the module itself goes back, when nobody keeps the code
 KEPT_BEFORE = 'our code was kept before, so nothing is watched: `off` first, then `on --watch`'
+KEPT_STRICT = 'our code was kept before, so there is no trial that --strict could judge: `off` first, then `on --strict`'
+COUNTS = ('pages_checked', 'pages_unsure', 'pages_wrong', 'swaps', 'undos')       # what --strict looks at. In this order: a page is first counted as checked
+NOT_COMPARED = 'the module does not compare pages now (check_trial is not Y)'
 
 
 class Refused(Exception):
@@ -311,11 +318,11 @@ def take_back(why, wait):
     raise Refused(why)
 
 
-def on(wait, watch=0):
+def on(wait, watch=0, strict=False):
     check()
     here = stands()
-    if watch and here in ('attached', 'over', 'back') and (read('arm') == 'Y' or read('state') == 'idle' and read('brain') != 'stock'):
-        raise Refused(KEPT_BEFORE)
+    if (watch or strict) and here in ('attached', 'over', 'back') and (read('arm') == 'Y' or read('state') == 'idle' and read('brain') != 'stock'):
+        raise Refused(KEPT_STRICT if strict else KEPT_BEFORE)
     before = machines()
     if here == 'back':                  # some tasks have left already. They can come back at once
         write('enabled', 1, PATCH)
@@ -346,9 +353,11 @@ def on(wait, watch=0):
         if read('whole') != 'Y':
             raise Refused('Linux does not say of every task that it comes to us: somebody has written to `force`, or has taken the patch off')
         say('taking over', 'the ways into the module', 'done')
-        keep_ours(watch)
+        keep_ours(watch, strict)
         arm()
     except (Refused, KeyboardInterrupt, OSError) as error:
+        if strict and watch and isinstance(error, KeyboardInterrupt) and text(WATCH):       # also after the minutes of the watch
+            note(f'stopped by hand {clock()}')
         if stands() == 'off':
             raise error if isinstance(error, Refused) else Refused(str(error) or 'stopped by you')
         take_back(str(error) or 'stopped by you', wait)
@@ -404,29 +413,100 @@ def watch_on(minutes):
         raise
 
 
-def keep_ours(watch=0):
+def counts():
+    """For --strict: what the module has counted. None for a count that is not there, which number() would call 0."""
+    found = {name: read(name) for name in COUNTS}
+    return {name: int(count) if count.isdecimal() else None for name, count in found.items()}
+
+
+def show_each(start):
+    """For --strict, when no page was compared yet: asks every machine, not only one, and gives them some seconds more."""
+    for process in machines():
+        try:
+            write('show', f'{process} 0')
+        except OSError:         # as in show_one
+            pass
+    until(lambda: read('state') != 'trial' or counts()['pages_checked'] != start['pages_checked'], TRIAL)
+
+
+def lacking(start, end):
+    """For --strict: why our code may not be kept, or nothing. All of it is read anew. `start`: the counts before our code came. `end`: when the trial is over."""
+    state, brain, now = read('state'), read('brain'), counts()
+    if state != 'trial' or brain != 'built-in':
+        return f'it is not on trial any more (state: {state or "cannot be read"}, code: {brain or "cannot be read"})'
+    if time.monotonic() >= end:
+        return 'the time of the trial is over'
+    if read('check_trial') != 'Y':
+        return NOT_COMPARED
+    if gone := [name for name in COUNTS if now[name] is None]:
+        return f'the module does not say its {", ".join(gone)}'
+    if less := [name for name in COUNTS if now[name] < start[name]]:
+        return f'{", ".join(less)} went down during the trial, so the module counts anew'
+    if (now['swaps'], now['undos']) != (start['swaps'], start['undos']):
+        return 'this is another trial than the one we began'
+    if wrong := now['pages_wrong'] - start['pages_wrong']:
+        return f'{many(wrong, "page")} wrong: {read("wrong")}'
+    if unsure := now['pages_unsure'] - start['pages_unsure']:
+        return f'for {many(unsure, "page")} the look could not tell'
+    if now['pages_checked'] == start['pages_checked']:
+        return 'NO page was compared: no machine asked for one'
+    return ''
+
+
+def spoiled(start):
+    """For --strict, just after the confirm: what came between the last look and that, or nothing. From here on no wrong page brings virtax's code back by itself."""
+    brain, last, now = read('brain'), read('last'), counts()
+    if brain != 'built-in' or last != 'done':
+        return f'the confirm did not end as it should (code: {brain or "cannot be read"}, the trial ended with: {last or "cannot be read"})'
+    for name, what in (('pages_wrong', 'wrong'), ('pages_unsure', 'not to be told')):
+        if now[name] is None or now[name] < start[name]:
+            return f'the module does not say its {name} any more, or counts anew'
+        if more := now[name] - start[name]:
+            return f'{many(more, "page")} {what}, seen just after the confirm'
+    return ''
+
+
+def keep_ours(watch=0, strict=False):
     settle()
     if read('brain') != 'stock':
-        if watch:                       # a swap between two of ours was under way, and has ended
-            raise Refused(KEPT_BEFORE)
+        if watch or strict:             # a swap between two of ours was under way, and has ended
+            raise Refused(KEPT_STRICT if strict else KEPT_BEFORE)
         return
     forget()
     write('first', 0)
     write('trial_ms', (watch * 60 + SELF_UNDO) * 1000)     # the module reads it once, at the swap. It cannot be made longer later
     write('limit_ms', LEAVE * 1000)
     checked, unsure = number('pages_checked'), number('pages_unsure')
+    if strict:                          # without these there is no use in a trial
+        start = counts()
+        if gone := [name for name in COUNTS if start[name] is None]:
+            raise Refused(f'--strict: the module does not say its {", ".join(gone)}')
+        if read('check_trial') != 'Y':
+            raise Refused(f'--strict: {NOT_COMPARED}')
     began = time.monotonic()
     write('brain', 'built-in')
     if not until(lambda: read('state') in ('trial', 'idle'), LEAVE + 5):
         raise Refused(hangs(f'after {LEAVE} s some calls are still inside virtax\'s own code:'))
+    if strict:
+        end = time.monotonic() + watch * 60 + SELF_UNDO - 1        # the module's own clock began a moment before
     until(lambda: read('state') != 'trial', TRIAL / 2)
     if number('pages_checked') == checked:
         show_one()
     until(lambda: read('state') != 'trial', TRIAL / 2)
     if watch and read('state') == 'trial':
         watch_on(watch)
+    if strict and counts()['pages_checked'] == start['pages_checked']:
+        show_each(start)
 
     def kept():
+        if strict:
+            state = read('state')
+            if state == 'undoing' or state == 'idle' and read('brain') == 'stock':
+                return 'no'             # it went back by itself. How is said below
+            if why := lacking(start, end):
+                if watch:
+                    note(f'ended {clock()}, and our code was not kept: {why}')
+                raise Refused(f'--strict: our code was not kept: {why}')
         try:
             write('confirm', 1)
         except OSError as error:            # EAGAIN: a call has been in our code for more than a second
@@ -437,6 +517,10 @@ def keep_ours(watch=0):
         if watch:
             note(f'virtax\'s own code came back by itself, seen {clock()}, {time.monotonic() - began:.0f} s after ours began: {read("last")}' + (f', {read("wrong")}' if read('last') == 'wrong' else ''))
         raise Refused(f'our code was not kept. The trial ended with: {read("last")}' + (f', {read("wrong")}' if read('last') == 'wrong' else ''))
+    if strict and (why := spoiled(start)):
+        if watch:
+            note(f'ended {clock()}, and our code was not kept: {why}')
+        raise Refused(f'--strict: our code was taken back: {why}')
     write('trial_ms', 0)
     checked, unsure = number('pages_checked') - checked, number('pages_unsure') - unsure
     if watch:
@@ -444,6 +528,8 @@ def keep_ours(watch=0):
     say('trial', 'our code answers, and its pages are compared', 'kept')
     print('            ' + (f'{many(checked, "page")} compared, none was wrong' + (f'; for {unsure} the look could not tell' if unsure else '') if checked else
           f'no machine asked for a page in {watch * 60 + TRIAL} s, so NOTHING was compared'), flush=True)
+    if strict:
+        print(f'            This says that the look works and that {many(checked, "page")} were right, not that the code is right', flush=True)
 
 
 def arm():
@@ -574,6 +660,7 @@ def main():
     options.add_argument('--wait', type=int, default=60)
     options.add_argument('--lost', action='store_true')
     options.add_argument('--watch', type=int, default=0)
+    options.add_argument('--strict', action='store_true')
     options = options.parse_args()
     if not 0 <= options.watch <= 1440:
         sys.exit('attach: --watch takes 0 to 1440 minutes')
@@ -590,7 +677,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 raise Refused('another attach is at work')
-            on(options.wait, options.watch) if options.what == 'on' else off(options.wait, options.lost)
+            on(options.wait, options.watch, options.strict) if options.what == 'on' else off(options.wait, options.lost)
     except Refused as why:
         print(f'attach: {"refused" if why.code == 3 else "failed"}. {why}', file=sys.stderr)
         return why.code

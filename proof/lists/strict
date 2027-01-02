@@ -1,0 +1,4 @@
+# attach.py on --strict: refused when the trial compared no page. Beside it every step of the long run in six minutes, which attaches without --strict.
+1 25 stock module/attach/test_strict.py
+1 30 stock proof/long.py --minutes 6 --lives 2 --away both --bad 30
+1 30 ours proof/long.py --minutes 6 --lives 2 --away both --bad 30 --heal --every-heal 40

@@ -33,6 +33,8 @@ sudo module/attach/attach.py off
 | 3 | Refused. Nothing is changed, or all was taken back |
 | 1 | It failed on the way, and something of ours is still there. The text says what, and `off` goes on with it. For `status`: not attached, or only half way |
 
+With `on --strict` our code is kept only when the trial compared at least one page and every look could tell that its page was right; else all is taken back, with 3. That is a rule of `attach.py`, not of the kernel: it looks just before the confirm and once just after. A wrong page that is counted later is missed, and after the confirm no wrong page brings virtax's own code back by itself; a `check_trial` that is switched off and on again between two looks is missed too.
+
 `on` says what it found and not more: how many pages were compared in the trial, also when it was none, and which layers have no spares yet. The number of machines is the number of processes named `virtax-vmm`. virtax may keep one of them ready that has no machine yet.
 
 The test needs a server that may be thrown away: `module/attach/stock.sh`, then `proof/run.sh module/attach/test_attach.py`.
