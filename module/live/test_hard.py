@@ -14,17 +14,21 @@ crash1    the same with a crash
 late      new code that begins to hang on a real machine a few seconds before it would be kept
 locked    new code that crashes while it holds a lock of the module. Then memory must still go to the disk
 rare      new code that is wrong once in 1,000, 10,000 and 100,000 faults. The last one may get through, and then the test says so
+pilot     right code with trials of 10 seconds and longer, to see how many faults each setting looks at. The longer setting of `pair` is chosen from this
+pair      the same rare bad code with the short trial and with the longer one, in turn on the same server, and right code the same way. Says what came of each
 press     right code, back and forth for 15 minutes, while memory is short, every processor is busy, and machines come and go. It must not be blamed
 
 hang, crash, hang1, crash1, late and locked leave a server that must be started again. Use one that is thrown away."""
 import argparse
 import contextlib
+import json
 import os
 import random
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 
@@ -37,7 +41,7 @@ from test_refuse import SOURCE
 from test_swap import MIB, Control, total
 from test_trial import counts
 from test_update import Points, changed, goes_on, released, start, update
-from update import name_for, show
+from update import name_for, show, timed
 
 FAULT = r'^(static vm_fault_t virtax_memory_fault\(struct vm_fault \*vmf\)\n\{\n)'
 
@@ -308,6 +312,165 @@ def rare(folder, to, machine, crowd, options):
                 check('no machine noticed', not wrong, wrong)
 
 
+DICE = 'a test: the rare fault'
+
+
+def dice(to, once_in, bad):
+    """Code that throws dice at each fault, writes in Linux's log when the number comes, and then gives an error if it is bad. Right code only writes it down."""
+    return changed(to, f'{"bad" if bad else "right"}{once_in}', 'c/fault.c', FAULT,
+                   f'\\1\tif (get_random_u32_below({once_in}) == 7) {{\n\t\tpr_info("{DICE}\\\\n");\n' + ('\t\treturn VM_FAULT_SIGBUS;\n' if bad else '') + '\t}\n')
+
+
+class Log:
+    """Reads Linux's log all the time. dmesg only has the newest part of it, and does not say when an older line was lost. This does."""
+    def __init__(self):
+        self.file, self.number, self.fell, self.lost, self.trouble = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK), None, 0, 0, []
+        self.lock, self.stop = threading.Lock(), threading.Event()
+        self.dice()      # what is older does not count, but the number of its last line does
+        self.fell, self.lost, self.trouble = 0, 0, []
+        self.thread = threading.Thread(target=self.work, daemon=True)
+        self.thread.start()
+
+    def work(self):
+        while not self.stop.wait(0.2):
+            self.dice()
+
+    def dice(self):
+        """Reads to the end. How often the number has come since the start."""
+        with self.lock:
+            while True:
+                try:
+                    head, _, line = os.read(self.file, 16384).decode(errors='replace').partition(';')
+                except BlockingIOError:
+                    return self.fell
+                except BrokenPipeError:      # lines were written over before they were read
+                    self.lost += 1
+                    continue
+                number = int(head.split(',')[1])
+                if self.number is not None and number != self.number + 1:
+                    self.lost += 1
+                self.number = number
+                self.fell += DICE in line
+                self.trouble += trouble([line.split('\n')[0]])
+
+    def ended(self):
+        self.stop.set()
+        self.thread.join()
+        self.dice()
+        os.close(self.file)
+        check('no line of the log was lost, so every rare fault is counted', not self.lost, self.lost)
+        check('Linux reported no trouble meanwhile', not self.trouble, self.trouble[:5])
+
+
+# What update.py says, and what begins then. A line that says how many pages it was ends a part of a trial.
+STEPS = (('no machine has the new code yet', 'exam'), ('passed: ', 'between'), ('one machine has the new code', 'one machine'), ('that machine has ended', 'between'),
+         ('all machines have the new code', 'all machines'), ('DONE', 'after'))
+THEN = {'one machine': 'going to all', 'all machines': 'last look', 'last look': 'keeping'}
+
+
+def snapshot(log, name):
+    """`faults` are those the gate timed in new code. `thrown` is how often the new code threw the dice, which nobody can read any more once that code is unloaded."""
+    try:
+        thrown = swap.calls().get(name, {}).get('fault')
+    except OSError:
+        thrown = None
+    return {'s': time.monotonic(), 'faults': timed()[0], 'pages': counts()['checked'], 'dice': log.dice(), 'thrown': thrown}
+
+
+def one_update(folder, source, crowd, log, seconds, pages=20, most=300, **what):
+    """One update, and all that came of it, for each step of it. Code that was kept is taken away again at once, and what it did until then is the step `after`."""
+    before, name, steps, step, said, last = swap.read('brain'), name_for(source), {}, 'building', [], None
+    case = {**what, 'seconds': seconds, 'pages': pages, 'most': most}
+    print('BEGIN', json.dumps(case), flush=True)
+    case.update(result='unfinished', where='', steps=steps)
+    began, ran = time.monotonic(), start(folder, source, '--seconds', seconds, '--pages', pages, '--most', most)
+    limit = threading.Timer(2 * most + 400, ran.terminate)      # the exam, both trials, and the time to build
+    limit.start()
+
+    def add():
+        nonlocal last
+        now = snapshot(log, name)
+        if last:
+            sums = steps.setdefault(step, dict.fromkeys(now, 0))
+            for each in now:
+                sums[each] = None if None in (sums[each], now[each], last[each]) else round(sums[each] + now[each] - last[each], 1)
+        last = now
+    try:
+        add()
+        for line in ran.stdout:
+            print('    ' + line.rstrip(), flush=True)
+            said.append(line)
+            then = next((then for words, then in STEPS if line.startswith('update: ' + words)), THEN.get(step, step) if 'none was wrong' in line else step)
+            if then != step:
+                add()
+                step = then
+        ended = ran.wait()
+        kept = swap.read('brain') != before
+        if kept:
+            how = swap.to(before)
+            check('the code from before is back', how == 'done' and swap.read('brain') == before, how)
+        add()
+        end_says = next((line for line in reversed(said) if line.startswith(('update: WENT BACK', 'update: NOTHING CHANGED', 'update: DONE'))), '')
+        during = sum(each['dice'] for named, each in steps.items() if named != 'after')
+        result = ('kept' if kept and ended == 0 else 'unfinished' if kept or ended not in (1, 2) or 'This command was stopped' in end_says else 'nothing tried' if ended == 2
+                  else 'too few pages' if 'says too little' in end_says else 'called slow' if 'too slow' in end_says else 'went back for another reason' if 'an error for an answer' not in end_says
+                  else 'caught' if what['code'] == 'bad' and during else 'blamed for nothing')
+        case.update(result=result, where='' if result in ('kept', 'nothing tried') else step, dice_during=during - steps.get('keeping', {}).get('dice', 0),
+                    dice_keeping=steps.get('keeping', {}).get('dice', 0), dice_after=steps.get('after', {}).get('dice', 0), update_s=round(time.monotonic() - began, 1))
+        wrong = crowd.wrong()
+        case['harmed'] = len(wrong)
+    except BaseException:
+        case['result'] = 'unfinished'
+        raise
+    finally:
+        limit.cancel()
+        if ran.poll() is None:
+            ran.terminate()
+        for named, each in steps.items():
+            print(f'     {named}: {each["s"]} s, {each["faults"]} faults, {each["pages"]} pages compared, the dice were thrown {each["thrown"]} times and fell {each["dice"]} times', flush=True)
+        print('CASE', json.dumps(case), flush=True)
+    check('the update came to its end', case['result'] != 'unfinished', end_says)
+    if what['code'] == 'right':
+        check('right code is kept', case['result'] == 'kept', case['result'])
+    else:      # kept or not is what this counts. But what it says must be true
+        check('code is not blamed for what it did not do', case['result'] != 'blamed for nothing', end_says)
+        check('code that did wrong during the update is not kept', not (case['result'] == 'kept' and case['dice_during']), case['dice_during'])
+    if what['code'] == 'bad' and case['result'] == 'kept' and case['dice_keeping'] + case['dice_after']:      # nothing looked any more, so this may be. They cannot go on
+        for process, _ in wrong:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(process, signal.SIGKILL)
+            put_away(crowd.all.pop(process))
+    else:
+        check('no machine noticed', not wrong, wrong)
+    return case
+
+
+def pilot(folder, to, machine, crowd, options):
+    source, log = dice(to, options.once_in, False), Log()
+    try:
+        for seconds in (10, 60, 120, 120, 60, 10):
+            one_update(folder, source, crowd, log, seconds, code='right', copies=options.copies)
+    finally:
+        log.ended()
+
+
+def pair(folder, to, machine, crowd, options):
+    arms = {'short': {'seconds': 10}, 'longer': {'seconds': options.longer, 'pages': options.longer_pages, 'most': options.longer_most}}
+    assert 10 < options.longer < options.longer_most, 'the longer trial must fit in --longer-most'
+    print('PLAN', json.dumps({'server': options.server, 'start': options.start, 'pairs': options.pairs, 'once_in': options.once_in, 'copies': options.copies, 'arms': arms}), flush=True)
+    codes, log, done = {'bad': dice(to, options.once_in, True), 'right': dice(to, options.once_in, False)}, Log(), 0
+    first, second = ('short', 'longer') if options.start == 'short' else ('longer', 'short')
+    try:
+        for number in range(options.pairs):
+            for code, source in codes.items():
+                for arm in (first, second) if number % 2 == 0 else (second, first):
+                    one_update(folder, source, crowd, log, **arms[arm], code=code, pair=number, arm=arm)
+                    done += 1
+    finally:
+        log.ended()
+        print('END', json.dumps({'server': options.server, 'cases': done, 'lost': log.lost}), flush=True)
+
+
 def press(folder, to, machine, crowd, options):
     control, old, new = Control(), f'{to}/old/usr/src/virtax-host-0.1.27', SOURCE
     file = os.open(AWAY, os.O_RDWR | os.O_CREAT, 0o600)
@@ -409,7 +572,7 @@ def locked(folder, to, machine, crowd, options):
     check('and the machines go on with their memory right', not wrong, wrong)
 
 
-PARTS = {part.__name__: part for part in (storm, command, bad, hang, crash, hang1, crash1, late, locked, rare, press)}
+PARTS = {part.__name__: part for part in (storm, command, bad, hang, crash, hang1, crash1, late, locked, rare, pilot, pair, press)}
 
 
 def main():
@@ -418,6 +581,14 @@ def main():
     options.add_argument('part', choices=PARTS)
     options.add_argument('--seed', type=int, default=int.from_bytes(os.urandom(4), 'little'))
     options.add_argument('--rounds', type=int, default=300)
+    options.add_argument('--once-in', type=int, default=100000)
+    options.add_argument('--longer', type=int, default=120, help='for pair: seconds of each trial, in the longer setting')
+    options.add_argument('--longer-pages', type=int, default=20, help='and its --pages')
+    options.add_argument('--longer-most', type=int, default=300, help='and its --most')
+    options.add_argument('--start', choices=('short', 'longer'), default='short', help='for pair: which setting goes first in the first pair. In the next one it is the other')
+    options.add_argument('--server', type=int, default=1, help='for pair: its number, so that none can be missing without a word')
+    options.add_argument('--pairs', type=int, default=2)
+    options.add_argument('--copies', action='store_true', help='for pilot and pair: copies of a machine start all the time')
     options = options.parse_args()
     print(f'hard: {options.part}, --seed {options.seed}', flush=True)
     random.seed(options.seed)
@@ -432,7 +603,13 @@ def main():
             point = capture(machine, 'live-hard-start')
             crowd, points = Crowd(point, 6), Points(machine)
             crowd.busy = [points]
-            PARTS[options.part](folder, to, machine, crowd, options)
+            copies = Copies(point) if options.copies else None
+            try:
+                PARTS[options.part](folder, to, machine, crowd, options)
+            finally:
+                if copies:
+                    hangs = copies.ended()
+                    check('every copy that started meanwhile had its memory right', not hangs and set(copies.said) == {'same'}, f'{len(copies.said)} {set(copies.said)} {hangs}')
             good, more = goes_on(machine)
             check('the machine they all come from goes on', good, more)
             check('points were taken all the time', not points.ended() and points.taken > 5 and not points.wrong, f'{points.taken} {points.wrong[:2]}')

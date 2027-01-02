@@ -1,0 +1,80 @@
+name: pair
+# Short trials against longer ones, for new code of the module that is wrong very rarely. What runs is in module/live/PAIR.
+on:
+  push:
+    branches: ["pair-*"]
+    paths-ignore: ["**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: pair-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-26.04     # virtax needs its kernel
+    timeout-minutes: 90
+    outputs:
+      tests: ${{ steps.tests.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: tests
+        shell: bash     # so that a fault in the list stops the run
+        run: |
+          python3 - module/live/PAIR <<'E' | tee -a "$GITHUB_OUTPUT"
+          import json, sys
+          tests = []
+          for line in map(str.strip, open(sys.argv[1])):
+              if line and not line.startswith('#'):
+                  servers, test = line.split(None, 1)
+                  tests += [{'test': test, 'number': number + 1} for number in range(int(servers))]
+          assert 0 < len(tests) <= 12, f'{len(tests)} servers'
+          print('tests=' + json.dumps(tests))
+          E
+      - id: kept
+        uses: actions/cache@v6
+        with:
+          path: ~/programs
+          key: programs-${{ hashFiles('virtax/**', 'setup/build.sh') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          setup/build.sh
+          mkdir -p ~/programs
+          cp ~/virtax/target/release/{vx,virtax-control,virtax-console,virtax-worker,virtax-vmm,virtax-ingress} ~/programs/
+      - run: tar -czf programs.tgz -C ~/programs .
+      - uses: actions/upload-artifact@v7
+        with: {name: programs, path: programs.tgz, retention-days: 7}
+  test:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.tests) }}
+    name: ${{ matrix.test }} (${{ matrix.number }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: programs}
+      - run: proof/new-server.sh programs.tgz
+      - run: module/live/build.sh ~/module
+      - run: module/live/load.sh ~/module
+      - timeout-minutes: 60
+        env:
+          TEST: ${{ matrix.test }}
+        run: |
+          read -r file options <<<"$TEST"
+          case "$file" in
+            *.sh) "$file" ~/module $options ;;
+            *) proof/run.sh "$file" ~/module $options ;;
+          esac
+      - if: always()
+        run: |
+          echo "== the module"
+          sudo grep -rs . /sys/module/virtax_host/parameters | sed 's/.*parameters.//' | head -150 || true
+          echo "== the worker"
+          sudo journalctl -u virtax-worker --no-pager -n 40 || true
+          echo "== the kernel"
+          sudo dmesg | grep -v -e apparmor -e WRMSR | tail -100
+          # A test may leave a process that hangs in the kernel for ever. GitHub's own cleanup would look at it and hang too, so it is hidden.
+          sudo mount -o remount,hidepid=2 /proc
