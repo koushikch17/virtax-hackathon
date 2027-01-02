@@ -1,0 +1,36 @@
+#!/bin/bash
+# As `run`, but Envoy is started so that its own hot restart can be used. Only proof/hot_restart.py uses this.
+# What is given to this program is given to each Envoy, as --parent-shutdown-time-s 20.
+# Orders come through /srv/order:
+#   hot     a new Envoy is started beside the old one, and takes over from it
+#   again   the newest Envoy is ended, and one is started that knows nothing of it
+redis-server --save "" --loglevel warning &
+mkdir -p /dev/shm     # the two Envoys share a little memory there
+mkfifo /srv/order
+(
+    # An Envoy with hot restart ends when the program that started it ends, so this one starts them all and stays.
+    begin() { /srv/envoy -c /srv/envoy.yaml --concurrency 1 --base-id 1 --restart-epoch $epoch -l error "$@" & }
+    epoch=0
+    begin "$@"
+    while read -r order; do
+        case $order in
+        hot) epoch=$((epoch + 1)) ;;
+        again) kill $!; wait $!; epoch=0 ;;
+        esac
+        begin "$@"
+    done <>/srv/order
+) &
+until [ "$(/srv/tool visit 2>/dev/null)" = +PONG ]; do sleep 0.3; done
+# One client stays connected through Envoy, and says on it what `tool held` asks.
+mkfifo /srv/ask /srv/answer
+(
+    trap '' PIPE     # a client whose connection has ended says so each time it is asked
+    exec 3<>/dev/tcp/127.0.0.1/11001
+    while read -r words </srv/ask; do
+        line=DEAD
+        printf '%s\r\n' "$words" >&3 && IFS= read -r -t 3 line <&3
+        echo "${line%$'\r'}" >/srv/answer
+    done
+) &
+echo READY
+wait
