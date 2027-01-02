@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds virtax with Splinter's changes on this server. Usage: setup/build.sh
-# Needs x86-64 Ubuntu 24.04, about 30 GB of free disk and passwordless sudo.
+# Needs x86-64 Ubuntu 26.04, 60 GB of free disk and passwordless sudo.
 # VIRTAX_DIR says where the source goes (~/virtax unless given).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)

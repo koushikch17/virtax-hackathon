@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Runs the commands of README.md, section "On virtax", as they stand there, on a new server that is thrown away.
 
-usage: proof/readme.py attach      parts 1 and 2: the first two blocks in one shell. Between them five machines start, and go on to the end
-       proof/readme.py demo        part 3: the third block
-       proof/run.sh proof/readme.py machines FOLDER     (only for the first: the five machines)
+usage: proof/readme.py one         the first block, the one command, and then its --remove
+       proof/readme.py attach      parts 1 and 2: the second and the third block in one shell. The third starts five machines and ends them
+       proof/readme.py demo        part 3: the fourth block
+       proof/run.sh proof/readme.py machines FOLDER     the five machines. The README starts them, and they go on until FOLDER/end is there
 
 One `bash -e` runs them on a terminal, in an empty folder. How long each command took is said at the end.
 It fails when a command fails, when the README has other blocks than these, or when attach says something else than the README shows."""
@@ -27,7 +28,7 @@ def readme():
     section = text.split('\n### On virtax\n')[1].split('\n## ')[0]
     blocks = re.findall(r'^```bash\n(.*?)^```$', section, re.M | re.S)
     begins = [block.split()[:2] for block in blocks]
-    if begins != [['git', 'clone'], ['sudo', './splinter'], ['git', 'clone']]:
+    if begins != [['git', 'clone'], ['git', 'clone'], ['mkdir', '~/five'], ['git', 'clone']]:
         sys.exit(f'readme: these are not the blocks that this test knows: {begins}')
     return blocks, re.search(r'^```console\n\$ sudo \./splinter attach\n(.*?)^```$', text, re.M | re.S)[1].splitlines()
 
@@ -70,12 +71,11 @@ def main(part):
     blocks, shown = readme()
     folder = tempfile.mkdtemp(prefix='readme-', dir=os.path.expanduser('~'))
     if part == 'attach':
-        begin = f'{ROOT}/proof/run.sh {ROOT}/proof/readme.py machines {folder} </dev/null &\nmachines=$!\n' \
-                f'until [ -e {folder}/ready ]; do kill -0 $machines; sleep 1; done\n'
-        # The second time attach has its module already.
-        script = TELL + blocks[0] + QUIET + begin + TELL + blocks[1] + blocks[1] + QUIET + f'touch {folder}/end\nwait $machines\n'
+        script = TELL + blocks[1] + blocks[2] + QUIET
+    elif part == 'one':
+        script = TELL + blocks[0] + 'sudo setup/try.sh --remove\n' + QUIET
     else:
-        script = TELL + blocks[2] + QUIET
+        script = TELL + blocks[3] + QUIET
     with open(f'{folder}/script', 'w') as file:
         file.write(script + 'echo "@@ $EPOCHREALTIME end"\n')
     os.mkdir(f'{folder}/empty')
@@ -88,6 +88,8 @@ def main(part):
     if ended:
         print(f'FAIL: bash ended with {ended}, in or after: {marks[-1][1] if marks else "nothing"}')
     missing = same(shown, said) if part == 'attach' else []
+    if part == 'attach' and 'all go on, and none was harmed' not in said:      # `wait` says nothing of how they ended
+        missing.append('the five machines: all go on, and none was harmed')
     for line in missing:
         print(f'FAIL: the README shows this, and attach did not say it: {line}')
     return bool(ended or missing)

@@ -2,7 +2,7 @@
 
 **Splinter repairs a virtax server while its machines keep running.**
 
-virtax's kernel module, `virtax_host`, cannot be unloaded while machines use it. Splinter replaces its code under them and does not trust the new code: it compares pages that the new code gives to a machine. When one is wrong, the old code comes back by itself.
+[virtax](https://github.com/boxd-sh/virtax) runs virtual machines on Linux servers. Its kernel module, `virtax_host`, cannot be unloaded while machines use it. Splinter replaces its code under them and does not trust the new code: it compares pages that the new code gives to a machine. When one is wrong, the old code comes back by itself.
 
 ![The same bad kernel code twice: without the check 3 of 5 machines get wrong bytes, with it 0 of 5. Then the same failed page twice: without the repair 5 of 5 machines end, with it 5 of 5 go on](docs/media/without-and-with.gif)
 
@@ -34,7 +34,7 @@ machines    7 before, 7 now, the same processes
 
 ## Results
 
-All on real virtax machines, on new GitHub servers.
+All on real virtax machines, on new GitHub servers. To read the logs behind the links, sign in to GitHub.
 
 | Test | Without Splinter | With it | Run |
 |---|---|---|---|
@@ -86,9 +86,17 @@ It shows only the method of part 3. Parts 1 and 2 need a virtax server.
 
 **Without a server:** fork this repository, open Actions, choose `try` and press "Run workflow". A new GitHub server then shows parts 1 and 2, with Splinter and without.
 
-**With one command,** on a new server of your own: `sudo setup/try.sh`. It installs virtax and runs the demo in 3 to 4 minutes, and `sudo setup/try.sh --remove` takes all of it out again ([what it does](docs/results/start.md)). Or step by step:
+**On your own server, use one you can throw away:** our code runs in its kernel, and a fault there can crash it. It needs Ubuntu 26.04 on x86-64, `/dev/kvm`, 16 GB of memory, 60 GB of free disk, passwordless sudo, and Secure Boot off. Run the demo with no other machine on the server: it **ends its own five**.
 
-**Use a server you can throw away:** our code runs in its kernel, and a fault there can crash it. It needs Ubuntu 26.04 on x86-64, `/dev/kvm`, 16 GB of memory, 60 GB of free disk, passwordless sudo, and Secure Boot off. The demo takes about five minutes with the installation. Run it with no other machine on the server: it **ends its own five**.
+**With one command:**
+
+```bash
+git clone https://github.com/koushikch17/splinter && cd splinter && sudo setup/try.sh
+```
+
+It installs virtax and runs the demo in 3 to 4 minutes. `sudo setup/try.sh --remove` takes all of it out again, but for Ubuntu's own packages ([what it does](docs/results/start.md)).
+
+**Or step by step,** on another new server, in about five minutes:
 
 ```bash
 git clone https://github.com/koushikch17/splinter && cd splinter
@@ -97,13 +105,19 @@ module/attach/stock.sh          # installs virtax 0.1.30 as released. For a new 
 proof/run.sh demo/attach.py     # both scenes of the picture. ENDS its own five machines
 ```
 
-On running machines:
+Then on running machines. The first three lines start five that compare their memory all the time, as the demo has ended its own:
 
 ```bash
+mkdir ~/five
+proof/run.sh proof/readme.py machines ~/five </dev/null &
+until [ -e ~/five/ready ]; do sleep 1; done
 sudo ./splinter attach          # 10 to 25 seconds, and longer the first time, when it builds our module
 sudo ./splinter status          # what is protected, and what was rebuilt
 sudo ./splinter detach          # gives the module back to virtax's own code. About 5 seconds
+touch ~/five/end; wait          # ends the five, and says whether one was harmed
 ```
+
+With no machine running, attach works too, and says that nothing was compared.
 
 Attach refuses, and changes nothing, when it does not know the module that runs. `attach --watch 30` keeps new code on trial for 30 minutes more, and repairs pages only after that.
 
@@ -114,7 +128,7 @@ git clone https://github.com/koushikch17/splinter && cd splinter
 setup/build.sh                  # builds virtax with our patches: 15 minutes on 4 processors
 setup/install.sh                # installs it as system services. ENDS every machine on this server
 . ~/splinter.env
-proof/run.sh splinter demo      # the Envoy bug, found, proved and healed. Mostly about a minute, sometimes 6
+proof/run.sh splinter demo      # the Envoy bug, found, proved and healed. Mostly 1 to 3 minutes, sometimes 6
 ```
 
 All these commands ran [word for word on new GitHub servers](https://github.com/koushikch17/splinter/actions/runs/53281648033), taken from this page.
@@ -197,7 +211,7 @@ The main ones. [All of them](docs/limits.md).
 - **Going back** to the old code happens by itself during the trial, which lasts about ten seconds or as long as `--watch` says, and not later. What bad code wrote elsewhere stays.
 - **The repair** covers only memory that machines share, not what one machine wrote for itself.
 - **Attach** lasts until `detach` or until the server starts again. It does not bring a server to another virtax release for good.
-- **A stuck program** needs a healthy snapshot, our patches and a good health check. Of twelve planted faults in Redis ten were healed, one was refused and one was not solved. Of seven random ones in memcached three were healed and four were not solved.
+- **A stuck program** needs a healthy snapshot, our patches and a good health check. Of twelve planted faults in Redis ten were healed, one was refused and one was not solved ([53232659372](https://github.com/koushikch17/splinter/actions/runs/53232659372); in an earlier run, 53213161486, it was eight). Of seven random ones in memcached three were healed and four were not solved.
 - **A heal that does not help** is taken back, but only if its words still hold what we wrote. If one has changed since, nothing is taken back, and Splinter says so and keeps the undo file. What the program did in between is never undone.
 
 ## What is new
