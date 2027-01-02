@@ -2,6 +2,8 @@ name: result-all
 # Everything joined, on one commit and on new servers that are thrown away. What runs is in proof/lists/result-all, and setup/try.sh beside it.
 on:
   workflow_dispatch:     # only when somebody starts it
+  push:
+    branches: ["top1/strict-check"]
 permissions:
   contents: read
 concurrency:

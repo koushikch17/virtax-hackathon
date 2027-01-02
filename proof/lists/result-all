@@ -1,11 +1,4 @@
-# Everything joined, on one commit. This list is short: it holds what has changed since commit c4eccab (setup/try.sh, and the machines of
-# proof/crowd.py), and what heals or attaches. The workflow result-all runs setup/try.sh on one server more.
-# Left out, as run 53287811875 on c4eccab had them green and they have not changed: machines of 2 and 4 GB, blind.py --smoke, outside.py,
-# watch.py, module/attach/test_attach.py. The edges of setup/try.sh have a workflow of their own, result-edges.
-# The long test with heals was red there: see docs/results/README.md. Here it heals every two minutes.
+# Ctrl-C while `splinter attach` and `attach.py on --strict` are at work, and the command itself. On commit 48d7aad.
 at once 8
-1 30 ours proof/long.py --minutes 12 --lives 2 --bad 90 --heal --every-heal 120 --away both
-1 25 ours proof/restart.py
-1 20 ours proof/attach_heal.py
+2 20 stock proof/ctrl_c.py
 1 15 stock proof/command.py
-1 15 ours splinter demo
