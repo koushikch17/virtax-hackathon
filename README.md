@@ -24,13 +24,13 @@ checking    the running virtax_host was built from the source we know      yes
 checking    pages that failed before we came                               none
 taking over the ways into the module                                       done
 trial       our code answers, and its pages are compared                   kept
-            42 pages compared, none was wrong
+            801 pages compared, none was wrong
 repair      spare pages for shared memory                                  on
-            1 shared layer, 31269 pages protected
+            1 shared layer, 31010 pages protected
 machines    7 before, 7 now, the same processes
 ```
 
-*Run [53232329939](https://github.com/koushikch17/splinter/actions/runs/53232329939); made with an earlier version of our module. The trial line was reworded since. A layer is a set of pages that machines share.*
+*Run [53302603512](https://github.com/koushikch17/splinter/actions/runs/53302603512), with the commands [below](#on-virtax). Five of the seven are the test's own machines; virtax keeps the other two ready for new ones. A layer is a set of pages that machines share.*
 
 ## Results
 
@@ -131,7 +131,7 @@ setup/install.sh                # installs it as system services. ENDS every mac
 proof/run.sh splinter demo      # the Envoy bug, found, proved and healed. Mostly 1 to 3 minutes, sometimes 6
 ```
 
-All these commands ran [word for word on new GitHub servers](https://github.com/koushikch17/splinter/actions/runs/53281648033), taken from this page.
+These commands ran word for word on new GitHub servers, taken from this page: [parts 1 and 2](https://github.com/koushikch17/splinter/actions/runs/53302603512), and [part 3](https://github.com/koushikch17/splinter/actions/runs/53281648033).
 
 For your own machine, use `splinter find` and `splinter heal`: [`splinter`](splinter) shows how.
 
