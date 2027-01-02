@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 search/test_search.py     # needs no machines
+      - run: python3 judge/cut/test_sum.py     # nor does this
       - id: kept
         uses: actions/cache@v6
         with:
