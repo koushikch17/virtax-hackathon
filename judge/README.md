@@ -66,6 +66,8 @@ python3 judge/cut/sum.py      # counts again from the records in cut/results, an
 
 860 cuts: 678 of them with the monitor alive, and none of these left a mix. "order" is the heal itself, "chain" is the whole way with the practice copy; "vx-before" is `vx` killed before it asked, "vx-after" before it could tell.
 
+Until 2 January 2027 `sum.py` only looked at the files it found, so it also passed on an empty folder or with cases missing. Now every one of the 860 cases in [`expected.json`](cut/expected.json) must be there exactly once, and [`test_sum.py`](cut/test_sum.py) damages a copy of the records in 19 ways that must all be noticed; it does not show that the records themselves are true.
+
 - **The monitor is the limit.** It is the program that runs the machine. Killed at any step, its machine ends with it, and what was only in memory is gone. That is how virtax works. The heal does not make it worse and cannot prevent it.
 - **Killed `splinter` changes nothing**, because `safe_heal` is a program of its own and goes on to the end. That is why all of those are new.
 - **Would the test notice a bad heal?** We made two that are wrong on purpose ([`broken.json`](cut/results/broken.json)): one order for each word, and writing from outside without pause and compare. Cut off after 1, 32 and 63 words, both left a mix, and the test said so each time. The program in the machine saw the mix even when they were not cut off. The one without compare also lost a value that the machine had just written itself.
