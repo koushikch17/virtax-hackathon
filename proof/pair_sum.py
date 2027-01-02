@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adds up the logs of `module/live/test_hard.py pair`, short trials against longer ones, as a table in markdown.
 
-usage: proof/pair_sum.py LOG ... [--run ID] [--servers 6] [--pairs 2]     one log for each server
+usage: proof/pair_sum.py LOG ... [--run ID] [--servers 6] [--pairs 4] [--once-in 400000]     one log for each server
 It ends with 1, and says what is missing, when a server or an update is not there, did not end, or is there twice, and when a check failed.
 Logs of different commits are refused."""
 import argparse
@@ -96,7 +96,8 @@ def main():
     options.add_argument('logs', nargs='+')
     options.add_argument('--run', help='the number of the run, to be shown')
     options.add_argument('--servers', type=int, default=6)
-    options.add_argument('--pairs', type=int, default=2)
+    options.add_argument('--pairs', type=int, default=4)
+    options.add_argument('--once-in', type=int, default=400000)
     options = options.parse_args()
     missing, failed, commits, servers = [], [], {}, {}
     for path in options.logs:
@@ -114,6 +115,8 @@ def main():
         missing.append('the servers ran with different settings')
     if any(plan['pairs'] != options.pairs for plan in plans):
         missing.append(f'not every server was to run {options.pairs} pairs')
+    if any(plan['once_in'] != options.once_in for plan in plans):
+        missing.append(f'not every server had code that is wrong once in {options.once_in}')
     starts = Counter(plan['start'] for plan in plans)
     if starts['short'] != starts['longer']:
         missing.append(f'not as many servers began with one setting as with the other: {dict(starts)}')

@@ -2,10 +2,10 @@
 # The pilot: only right code. It says how many faults and pages trials of 10, 60 and 120 seconds really look at, on machines as in the first test, and with copies that start all the time.
 2 module/live/test_hard.py pilot
 2 module/live/test_hard.py pilot --copies
-# The counted run, for later: PAIR_RULES.md first, then these in place of the two lines above, with SECONDS, PAGES and MOST filled in, and COPIES either --copies or nothing, the same on all six. Each server has its number, and half of them begin with the longer one.
-# 1 module/live/test_hard.py pair --server 1 --start short --longer SECONDS --longer-pages PAGES --longer-most MOST COPIES
-# 1 module/live/test_hard.py pair --server 2 --start longer --longer SECONDS --longer-pages PAGES --longer-most MOST COPIES
-# 1 module/live/test_hard.py pair --server 3 --start short --longer SECONDS --longer-pages PAGES --longer-most MOST COPIES
-# 1 module/live/test_hard.py pair --server 4 --start longer --longer SECONDS --longer-pages PAGES --longer-most MOST COPIES
-# 1 module/live/test_hard.py pair --server 5 --start short --longer SECONDS --longer-pages PAGES --longer-most MOST COPIES
-# 1 module/live/test_hard.py pair --server 6 --start longer --longer SECONDS --longer-pages PAGES --longer-most MOST COPIES
+# The counted run, by the rules in PAIR_RULES.md. Each server has its number, and half of them begin with the longer setting. The next commit takes the # away and starts it.
+# 1 module/live/test_hard.py pair --server 1 --start short --pairs 4 --once-in 400000 --longer 120 --longer-pages 20 --longer-most 300 --copies
+# 1 module/live/test_hard.py pair --server 2 --start longer --pairs 4 --once-in 400000 --longer 120 --longer-pages 20 --longer-most 300 --copies
+# 1 module/live/test_hard.py pair --server 3 --start short --pairs 4 --once-in 400000 --longer 120 --longer-pages 20 --longer-most 300 --copies
+# 1 module/live/test_hard.py pair --server 4 --start longer --pairs 4 --once-in 400000 --longer 120 --longer-pages 20 --longer-most 300 --copies
+# 1 module/live/test_hard.py pair --server 5 --start short --pairs 4 --once-in 400000 --longer 120 --longer-pages 20 --longer-most 300 --copies
+# 1 module/live/test_hard.py pair --server 6 --start longer --pairs 4 --once-in 400000 --longer 120 --longer-pages 20 --longer-most 300 --copies
