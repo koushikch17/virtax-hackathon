@@ -57,15 +57,15 @@ def health(machine, wait=20):
     return {'3': ('healthy', ''), '0': ('sick', '')}.get(seen[1], ('void', said))
 
 
-def make(name='envoy', cpus=1, memory='512M'):
-    """A machine that serves, ready to be captured."""
+def make(name='envoy', cpus=1, memory='512M', run='run', words=()):
+    """A machine that serves, ready to be captured. `run` is its main program in machine/, and `words` are given to that."""
     release = envoy()
     disk = disk_from(IMAGE, name)
     machine = vx('machine', 'create', disk, '--name', name, '--cpus', str(cpus), '--memory', memory, '--user', '0',
-                 '--wait', '--command', 'sh', '--', '-c', FIRST, wait=60)['id']
+                 '--wait', '--command', 'sh', '--', '-c', ' '.join((FIRST, *words)), wait=60)['id']
     for source, mode in ((os.path.join(HERE, 'machine', 'envoy.yaml'), '644'), (os.path.join(HERE, 'machine', 'tool'), '755'),
-                         (os.path.join(HERE, 'machine', 'run'), '755'), (release, '755')):
-        inside = '/srv/' + ('envoy' if source == release else os.path.basename(source))
+                         (os.path.join(HERE, 'machine', run), '755'), (release, '755')):
+        inside = '/srv/' + {release: 'envoy', os.path.join(HERE, 'machine', run): 'run'}.get(source, os.path.basename(source))
         vx('machine', 'fs', 'write', machine, inside, '--input', source, '--mode', mode, wait=60)
     vx('machine', 'fs', 'write', machine, '/srv/go', '--input', '/dev/null')
     if not waited(lambda: health(machine)[0] == 'healthy', 40):
