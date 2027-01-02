@@ -44,15 +44,17 @@ All on real virtax machines, on new GitHub servers.
 
 The 3 of 5 varies. In other tests with the same kind of bad code it was [2 of 5](https://github.com/koushikch17/splinter/actions/runs/53235472238) to [5 of 5](https://github.com/koushikch17/splinter/actions/runs/53240742267). With the check it was 0 of 5 each time. The Envoy row was made with virtax 0.1.28, before the kernel module was part of this code.
 
-**One hour on 6 servers, green on all six** ([53283679526](https://github.com/koushikch17/splinter/actions/runs/53283679526)), while machines worked, copies started, pages failed and the code changed. The kernel code in it is the one you find here:
+**One hour on 6 servers, green on all six** ([53292961685](https://github.com/koushikch17/splinter/actions/runs/53292961685)), while machines worked, copies started, pages failed and the code changed. It ran on the code you find here; after it only a check of stored records (`judge/`) and texts changed:
 
-- 15,215 of 15,215 failed pages were rebuilt. The released module was taken over and given back 60 of 60 times.
-- Machines compared their memory 352,736 times and found 0 wrong bytes.
+- 15,251 of 15,251 failed pages were rebuilt. The released module was taken over and given back 60 of 60 times.
+- Machines compared their memory 356,765 times and found 0 wrong bytes.
 - 120 of 120 bad versions were caught, and the old code came back by itself.
-- On the two servers with our patches, Envoy's bug was set off 40 times and healed 40 times: 38 at the first try, 2 when asked again. Both times Splinter had refused and written nothing, as the word (8 bytes of memory) had changed in the copy it practises on ([why](docs/proof.md)). A heal held the machine for 25 ms at most.
-- Envoy's clients, one on each server and inside the machine that runs Envoy, got 1,525,869 answers, and none was missing.
+- On the two servers with our patches, Envoy's bug was set off 39 times and healed 39 times, each at the first try. A heal held the machine for 17 ms at most.
+- Envoy's clients, one on each server and inside the machine that runs Envoy, got 1,567,156 answers, and none was missing.
 
-**Three such hours before it are red on GitHub.** In none of them did a machine find a wrong byte. In [53245883018](https://github.com/koushikch17/splinter/actions/runs/53245883018) our settings let no bad code in, and the test fails when it catches none. In [53252375767](https://github.com/koushikch17/splinter/actions/runs/53252375767) a refused heal ended the test on one server a few minutes early. Since then the test asks again, three times at most, and counts it. In [53271405773](https://github.com/koushikch17/splinter/actions/runs/53271405773) the test's own last step had a mistake. [Every number, and what was red in these runs](docs/proof.md).
+**The hour before it was green too** ([53283679526](https://github.com/koushikch17/splinter/actions/runs/53283679526)): 40 of 40 heals, 2 of them only when asked again. Both times Splinter had refused and written nothing, as the word (8 bytes of memory) had changed in the copy it practises on ([why](docs/proof.md)).
+
+**The three hours before those are red on GitHub.** In none of them did a machine find a wrong byte. In [53245883018](https://github.com/koushikch17/splinter/actions/runs/53245883018) our settings let no bad code in, and the test fails when it catches none. In [53252375767](https://github.com/koushikch17/splinter/actions/runs/53252375767) a refused heal ended the test on one server a few minutes early. Since then the test asks again, three times at most, and counts it. In [53271405773](https://github.com/koushikch17/splinter/actions/runs/53271405773) the test's own last step had a mistake. [Every number, and what was red in these runs](docs/proof.md).
 
 **More tests, each with what went badly** ([all of them](docs/results/README.md)):
 
@@ -67,7 +69,7 @@ The 3 of 5 varies. In other tests with the same kind of bad code it was [2 of 5]
 
 - **Speed:** with the repair on, memory faults (a machine asks for a page) are answered at 95.3 % and 93.7 % of the speed of virtax's own module, on [two servers](https://github.com/koushikch17/splinter/actions/runs/53240742267). The slowest of 16 kinds was at 74 %. With every page looked at, as on trial, it is 68 %.
 - **Memory:** 6.3 % more for a full shared layer, [measured](https://github.com/koushikch17/splinter/actions/runs/53208684029) with an earlier version of the repair.
-- **Waiting:** in this hour the longest wait of a client of Envoy was 927 ms with our code and 596 ms with virtax's own, on different servers. In an [earlier hour](https://github.com/koushikch17/splinter/actions/runs/53271405773) it was 1010 ms with ours, on a server where virtax's own code took 363 ms at most. We do not know the cause of the long ones. [The longest waits](docs/proof.md#all-of-it-at-once).
+- **Waiting:** in this hour the longest wait of a client of Envoy was 1,237 ms, with our code while memory was put away to the disk, on a server with heals. With virtax's own code it was 256 ms at most, but the test puts no memory away there, so the two cannot be compared directly. In the [hour before](https://github.com/koushikch17/splinter/actions/runs/53283679526) it was 927 ms with our code without memory put away, and 596 ms with virtax's own, on different servers. We do not know the cause of the long ones. [The longest waits](docs/proof.md#all-of-it-at-once).
 
 ## Run it
 
