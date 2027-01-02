@@ -1,0 +1,99 @@
+name: result-hot-restart
+# Envoy's own hot restart, an ordinary restart and a heal, each on a machine with the same bug, on new servers that are thrown away. What runs is in proof/lists/result-hot-restart.
+on:
+  push:
+    branches: [top1/hot]
+permissions:
+  contents: read
+concurrency:
+  group: result-hot-restart-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  list:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    outputs:
+      tests: ${{ steps.list.outputs.tests }}
+      most: ${{ steps.list.outputs.most }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        shell: bash     # so that a fault in the list stops the run
+        run: |
+          python3 - proof/lists/result-hot-restart <<'P' | tee -a "$GITHUB_OUTPUT"
+          import json, sys
+          tests, most = [], 12
+          for line in map(str.strip, open(sys.argv[1])):
+              if line.startswith('at once '):
+                  most = int(line.split()[2])
+              elif line and not line.startswith('#'):
+                  servers, minutes, programs, test = line.split(None, 3)
+                  assert programs in ('stock', 'ours'), line
+                  tests += [{'test': test, 'minutes': int(minutes), 'all': int(minutes) + 5, 'programs': programs, 'number': number + 1} for number in range(int(servers))]
+          assert 0 < len(tests) <= 5, f'{len(tests)} servers: the list may ask for 5 at most'
+          print('tests=' + json.dumps(tests))
+          print('most=' + str(most))
+          print('ours=' + json.dumps(any(test['programs'] == 'ours' for test in tests)))
+          P
+      - if: steps.list.outputs.ours == 'true'
+        id: kept
+        uses: actions/cache@v6
+        with:
+          path: ~/programs
+          key: programs-${{ hashFiles('virtax/**', 'setup/build.sh') }}
+      - if: steps.list.outputs.ours == 'true' && steps.kept.outputs.cache-hit != 'true'
+        run: |
+          setup/build.sh
+          mkdir -p ~/programs
+          cp ~/virtax/target/release/{vx,virtax-control,virtax-console,virtax-worker,virtax-vmm,virtax-ingress} ~/programs/
+      - if: steps.list.outputs.ours == 'true'
+        run: tar -czf programs.tgz -C ~/programs .
+      - if: steps.list.outputs.ours == 'true'
+        uses: actions/upload-artifact@v7
+        with: {name: programs, path: programs.tgz, retention-days: 7}
+  test:
+    needs: list
+    runs-on: ubuntu-26.04
+    timeout-minutes: ${{ matrix.all }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.list.outputs.most) }}
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.tests) }}
+    name: ${{ matrix.test }} (${{ matrix.programs }}, ${{ matrix.number }})
+    steps:
+      - uses: actions/checkout@v7
+      - name: Keep Linux's log
+        run: |
+          sudo setsid -f python3 proof/kernel_log.py keep ~/kernel.log >/dev/null 2>&1 </dev/null
+          # A processor that keeps RCU waiting is told of after 10 seconds, not after a minute.
+          echo 10 | sudo tee /sys/module/rcupdate/parameters/rcu_cpu_stall_timeout
+      - run: module/attach/stock.sh
+      - if: matrix.programs == 'ours'
+        uses: actions/download-artifact@v8
+        with: {name: programs}
+      - if: matrix.programs == 'ours'
+        run: proof/our-programs.sh programs.tgz
+      - timeout-minutes: ${{ matrix.minutes }}
+        env:
+          TEST: ${{ matrix.test }}
+        run: |
+          read -r file options <<<"$TEST"
+          proof/run.sh "$file" $options --out hot.json
+      - if: always()
+        run: |
+          echo "== the worker"
+          sudo journalctl -u virtax-worker --no-pager -n 40 || true
+          # A test may leave a process that hangs in the kernel for ever. GitHub's own cleanup would look at it and hang too, so it is hidden.
+          sudo mount -o remount,hidepid=2 /proc
+      - name: Search all of Linux's log for trouble
+        if: ${{ always() }}
+        env:
+          TEST: ${{ matrix.test }}
+        run: sudo python3 proof/kernel_log.py search ~/kernel.log "$TEST"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "kernel-${{ strategy.job-index }}", path: ~/kernel.log, if-no-files-found: error}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "hot-restart-${{ strategy.job-index }}", path: hot.json, if-no-files-found: ignore}
