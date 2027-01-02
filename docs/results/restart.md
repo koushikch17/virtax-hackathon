@@ -44,7 +44,7 @@ When the clients can connect again and the program keeps nothing in its own memo
 
 ## What this does not show
 
-- **Envoy's own hot restart was not tried.** In this machine it is switched off ([`envoy/machine/run`](../../envoy/machine/run) starts Envoy with `--disable-hot-restart`). It is made to let open connections run out in the old process while a new one takes the new ones. We do not know what it would do with this bug.
+- **Envoy's own hot restart was not tried here.** In this machine it is switched off ([`envoy/machine/run`](../../envoy/machine/run) starts Envoy with `--disable-hot-restart`). It is made to let open connections run out in the old process while a new one takes the new ones. What it does with this bug is measured in [a test of its own](hot-restart.md): it cures it, and much faster than a heal.
 - After a restart the certificate is of no use, as the program's memory is elsewhere. A new search is needed.
 - Envoy holds only connections here, and the values are in Redis. A program that holds its own values loses them in a restart.
 - Redis saves nothing to the disk in this machine. One that does would keep more when the whole machine is started again.

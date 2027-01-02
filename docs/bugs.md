@@ -26,7 +26,7 @@ The test captures one machine while it is healthy and again once it is sick. The
 What this does not do:
 
 - It does not fix Envoy. The same steps break it again.
-- A restart of Envoy cures it too, but it drops the clients connected through it. Envoy's own hot restart, which is made to let open connections run out, is switched off in these machines and was not tried.
+- A restart of Envoy cures it too, but it drops the clients connected through it. Envoy's own hot restart is switched off in these machines. Tried in [a test of its own](results/hot-restart.md), it cured this too, much faster than a heal, and kept the old clients until the old process ended.
 - That run was made with an earlier order of the search. With [the order it has now](search.md#the-search), ten runs on GitHub's servers tried 94 to 146 machines ([53213161486](https://github.com/koushikch17/splinter/actions/runs/53213161486)). We changed the order because of this bug and [virtax issue 3139](#a-second-bug-virtax-issue-3139), so other bugs may take longer.
 - A cure is only as good as the health check. Nobody looks at what the check does not ask.
 
