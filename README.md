@@ -69,7 +69,7 @@ The 3 of 5 varies. In other tests with the same kind of bad code it was [2 of 5]
 
 - **Speed:** with the repair on, memory faults (a machine asks for a page) are answered at 95.3 % and 93.7 % of the speed of virtax's own module, on [two servers](https://github.com/koushikch17/splinter/actions/runs/53240742267). The slowest of 16 kinds was at 74 %. With every page looked at, as on trial, it is 68 %.
 - **Memory:** 6.3 % more for a full shared layer, [measured](https://github.com/koushikch17/splinter/actions/runs/53208684029) with an earlier version of the repair.
-- **Waiting:** in this hour the longest wait of a client of Envoy was 1,237 ms, with our code while memory was put away to the disk, on a server with heals. With virtax's own code it was 256 ms at most, but the test puts no memory away there, so the two cannot be compared directly. In the [hour before](https://github.com/koushikch17/splinter/actions/runs/53283679526) it was 927 ms with our code without memory put away, and 596 ms with virtax's own, on different servers. We do not know the cause of the long ones. [The longest waits](docs/proof.md#all-of-it-at-once).
+- **Waiting:** in these two green hours, on 12 servers, the longest wait of a client of Envoy was 1,237 ms with our code, while memory was put away to the disk, and 596 ms with virtax's own code, on different servers. The two cannot be compared directly: while virtax's own code answers, the test puts no memory away, changes no code and lets no page fail. We do not know the cause of the long waits. [The longest waits, by phase](docs/proof.md#the-longest-waits-by-phase).
 
 ## Run it
 

@@ -40,6 +40,37 @@ In the last hour the 1,237 ms came on one of the two servers with heals, and lik
 
 No machine ended and no Linux started again. Why the first three are red is told under "What was not green" below.
 
+### The longest waits, by phase
+
+The longest time between two answers to the client, in ms, in the two green hours. Each column is one server. "Released" servers ran virtax's programs as they are released, "patched" ones ran ours and had the heals. The 10 ms that the client rests are part of each wait.
+
+| [53283679526](https://github.com/koushikch17/splinter/actions/runs/53283679526) | [Released 1](https://github.com/koushikch17/splinter/actions/runs/53283679526/job/165012067618) | [Released 2](https://github.com/koushikch17/splinter/actions/runs/53283679526/job/165012067601) | [Released 3](https://github.com/koushikch17/splinter/actions/runs/53283679526/job/165012067583) | [Released 4](https://github.com/koushikch17/splinter/actions/runs/53283679526/job/165012067582) | [Patched 1](https://github.com/koushikch17/splinter/actions/runs/53283679526/job/165012067590) | [Patched 2](https://github.com/koushikch17/splinter/actions/runs/53283679526/job/165012067638) |
+|---|---|---|---|---|---|---|
+| Start, virtax's own code | 31 | 44 | 97 | 75 | 122 | 164 |
+| First 6 minutes, virtax's own code | 98 | 150 | 544 | 581 | 38 | 110 |
+| Take over, 10 times | 120 | 381 | 293 | 414 | 75 | 104 |
+| Our code | 184 | 199 | 382 | 492 | 73 | **927** |
+| Our code, memory put away | 164 | 351 | 530 | 484 | 474 | 900 |
+| Heal |  |  |  |  | 189 | 336 |
+| Give back, 10 times | 120 | 107 | 314 | 305 | 57 | 94 |
+| virtax's own code again | 146 | 222 | 246 | 596 | 78 | 152 |
+
+| [53292961685](https://github.com/koushikch17/splinter/actions/runs/53292961685) | [Released 1](https://github.com/koushikch17/splinter/actions/runs/53292961685/job/165041451631) | [Released 2](https://github.com/koushikch17/splinter/actions/runs/53292961685/job/165041451655) | [Released 3](https://github.com/koushikch17/splinter/actions/runs/53292961685/job/165041451615) | [Released 4](https://github.com/koushikch17/splinter/actions/runs/53292961685/job/165041451600) | [Patched 1](https://github.com/koushikch17/splinter/actions/runs/53292961685/job/165041451613) | [Patched 2](https://github.com/koushikch17/splinter/actions/runs/53292961685/job/165041451601) |
+|---|---|---|---|---|---|---|
+| Start, virtax's own code | 24 | 165 | 27 | 25 | 174 | 156 |
+| First 6 minutes, virtax's own code | 45 | 256 | 92 | 48 | 80 | 224 |
+| Take over, 10 times | 60 | 175 | 131 | 74 | 132 | 174 |
+| Our code | 76 | 138 | 148 | 77 | 164 | 249 |
+| Our code, memory put away | 78 | 190 | 154 | 123 | 463 | **1,237** |
+| Heal |  |  |  |  | 329 | 160 |
+| Give back, 10 times | 62 | 104 | 130 | 56 | 124 | 99 |
+| virtax's own code again | 71 | 140 | 161 | 142 | 176 | 178 |
+
+- **These phases do not do the same work.** While virtax's own code answers, the test puts no memory away, changes no code and lets no page fail. Our code also ran about four times as long, and so had more chances for a long wait.
+- Leaving out the phases in between, the longest wait was with our code on 7 of the 12 servers and with virtax's own code on 5.
+- Where memory was put away, the longest wait came the first time on 5 of 12 servers. Chance alone would give 2 or 3. That is a hint and not a cause, and the 927 ms came before any memory was put away on that server.
+- **Not recorded:** how many waits were long, the usual wait, and when exactly the longest one came. We do not know the cause.
+
 ### Each part
 
 | What | Result | Look at |
