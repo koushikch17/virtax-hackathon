@@ -40,11 +40,11 @@ All on real virtax machines, on new GitHub servers. To read the logs behind the 
 |---|---|---|---|
 | Planted bad code in the module, five machines | 3 of 5 get wrong bytes | **0 of 5.** 20 wrong pages refused | [53250362141](https://github.com/koushikch17/splinter/actions/runs/53250362141) |
 | A shared page fails (simulated), five machines | 5 of 5 end | **5 of 5 go on** | [53250362141](https://github.com/koushikch17/splinter/actions/runs/53250362141) |
-| Envoy, a network proxy, lets nobody in: a real bug | Stuck until a restart. The ones we tried drop its clients; Envoy's own hot restart was not tried | **Healed on 10 of 10 servers.** Then 1000 of 1000 heals of running machines, each held for 1.1 ms at most | [53213161486](https://github.com/koushikch17/splinter/actions/runs/53213161486) |
+| Envoy, a network proxy, lets nobody in: a real bug | Stuck until a restart. An ordinary one drops its clients. Envoy's own hot restart works too, and is [much faster than our heal](docs/results/hot-restart.md) | **Healed on 10 of 10 servers.** Then 1000 of 1000 heals of running machines, each held for 1.1 ms at most | [53213161486](https://github.com/koushikch17/splinter/actions/runs/53213161486) |
 
 The 3 of 5 varies. In other tests with the same kind of bad code it was [2 of 5](https://github.com/koushikch17/splinter/actions/runs/53235472238) to [5 of 5](https://github.com/koushikch17/splinter/actions/runs/53240742267). With the check it was 0 of 5 each time. The Envoy row was made with virtax 0.1.28, before the kernel module was part of this code.
 
-**One hour on 6 servers, green on all six** ([53292961685](https://github.com/koushikch17/splinter/actions/runs/53292961685)), while machines worked, copies started, pages failed and the code changed. It ran on the code you find here; after it only a check of stored records (`judge/`) and texts changed:
+**One hour on 6 servers, green on all six** ([53292961685](https://github.com/koushikch17/splinter/actions/runs/53292961685)), while machines worked, copies started, pages failed and the code changed. It ran on commit [`1615a74`](https://github.com/koushikch17/splinter/commit/1615a74). Since then the kernel code is the same. What came after: a check of stored records, a test of Envoy's hot restart, for which the script that makes our Envoy test machine got two options, and texts:
 
 - 15,251 of 15,251 failed pages were rebuilt. The released module was taken over and given back 60 of 60 times.
 - Machines compared their memory 356,765 times and found 0 wrong bytes.
@@ -131,7 +131,7 @@ setup/install.sh                # installs it as system services. ENDS every mac
 proof/run.sh splinter demo      # the Envoy bug, found, proved and healed. Mostly 1 to 3 minutes, sometimes 6
 ```
 
-These commands ran word for word on new GitHub servers, taken from this page: [parts 1 and 2](https://github.com/koushikch17/splinter/actions/runs/53302603512), and [part 3](https://github.com/koushikch17/splinter/actions/runs/53281648033).
+These commands ran word for word on new GitHub servers, taken from this page ([run](https://github.com/koushikch17/splinter/actions/runs/53302603512)).
 
 For your own machine, use `splinter find` and `splinter heal`: [`splinter`](splinter) shows how.
 
@@ -178,7 +178,11 @@ Splinter gets two snapshots of one machine, healthy and sick, and a health check
 
 It healed three bugs that were already known, each with one word of 8 bytes: [Envoy issue 50320](docs/bugs.md#a-real-bug-envoy-issue-50320), [virtax issue 3139](docs/bugs.md#a-second-bug-virtax-issue-3139) in the released 0.1.28, and [nginx's `limit_conn`](docs/bugs.md#a-third-bug-nginxs-limit_conn-after-a-worker-died). This repairs the machine's state, not the bug that caused it. [How the search works](docs/search.md).
 
-**Why not just restart?** If you can afford to lose the program's open connections and what it holds in memory, restart it: that is simpler and much faster. Envoy is back in less than a second, and the values in Redis beside it stay. What a restart of Envoy lost in our tests is its clients' connections. Its own hot restart was switched off and not tried. In our test a client that ran inside the machine stayed connected through the heal. Going back to the healthy snapshot is fast too, but loses all that came after it. With Splinter, the machine stays stuck until the search ends:
+**Why not just restart?** If you can afford to lose the program's open connections and what it holds in memory, restart it: that is simpler and much faster. Envoy is back in less than a second, and the values in Redis beside it stay. What a restart of Envoy lost in our tests is its clients' connections.
+
+**Envoy's own hot restart** works on this bug too, and is much faster than our heal: it let new clients in after 0.2 to 0.3 seconds, 17 of 17 times, and needs no search. Where Envoy was started for it, take it first. It keeps the old clients only until the old process ends, after 15 minutes by default, and until then more connections can be open than the limit allows (61 instead of 50). The heals took 37 to 64 seconds with the search. They kept all clients, in the same process, and the limit held, 16 of 16 times ([measured](docs/results/hot-restart.md), [run](https://github.com/koushikch17/splinter/actions/runs/53302218024)).
+
+In our test a client that ran inside the machine stayed connected through the heal. Going back to the healthy snapshot is fast too, but loses all that came after it. With Splinter, the machine stays stuck until the search ends:
 
 | What is wrong | How long it took |
 |---|---|
