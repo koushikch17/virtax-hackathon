@@ -1,8 +1,7 @@
 name: result-hot-restart
 # Envoy's own hot restart, an ordinary restart and a heal, each on a machine with the same bug, on new servers that are thrown away. What runs is in proof/lists/result-hot-restart.
 on:
-  push:
-    branches: [top1/hot]
+  workflow_dispatch:     # only when somebody starts it
 permissions:
   contents: read
 concurrency:
