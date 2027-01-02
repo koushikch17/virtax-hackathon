@@ -35,7 +35,7 @@ import traceback
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'first'))
 import swap
 from common import check, failures, kernel_says, make, monitors, trouble
-from splinter_mix import Copy, Failed, capture, end, vx, waited
+from splinter_mix import Copy, Failed, capture, end, start_id, vx, waited
 from test_fix import AWAY, OLD_FROM, OLD_IS, Copies
 from test_refuse import SOURCE
 from test_swap import MIB, Control, total
@@ -366,34 +366,77 @@ class Log:
 STEPS = (('no machine has the new code yet', 'exam'), ('passed: ', 'between'), ('one machine has the new code', 'one machine'), ('that machine has ended', 'between'),
          ('all machines have the new code', 'all machines'), ('DONE', 'after'))
 THEN = {'one machine': 'going to all', 'all machines': 'last look', 'last look': 'keeping'}
+ON_TRIAL = ('exam', 'one machine', 'going to all', 'all machines', 'last look')
 
 
-def snapshot(log, name):
-    """`faults` are those the gate timed in new code. `thrown` is how often the new code threw the dice, which nobody can read any more once that code is unloaded."""
-    try:
-        thrown = swap.calls().get(name, {}).get('fault')
-    except OSError:
-        thrown = None
-    return {'s': time.monotonic(), 'faults': timed()[0], 'pages': counts()['checked'], 'dice': log.dice(), 'thrown': thrown}
+class Thrown:
+    """How often new code threw the dice. Once that code is unloaded nobody can ask any more, so this asks ten times a second and keeps the last answer."""
+    def __init__(self, name):
+        self.name, self.last, self.stop = name, 0, threading.Event()
+        self.ask()
+        self.thread = threading.Thread(target=self.work, daemon=True)
+        self.thread.start()
+
+    def ask(self):
+        with contextlib.suppress(OSError):
+            self.last = swap.calls().get(self.name, {}).get('fault', self.last)
+        return self.last
+
+    def work(self):
+        while not self.stop.wait(0.1):
+            self.ask()
 
 
-def one_update(folder, source, crowd, log, seconds, pages=20, most=300, **what):
-    """One update, and all that came of it, for each step of it. Code that was kept is taken away again at once, and what it did until then is the step `after`."""
-    before, name, steps, step, said, last = swap.read('brain'), name_for(source), {}, 'building', [], None
-    case = {**what, 'seconds': seconds, 'pages': pages, 'most': most}
+def snapshot(log, thrown):
+    """`faults` are those the gate timed in new code. `thrown` is how many of them threw the dice: a write to a page that is there already does not."""
+    return {'s': time.monotonic(), 'faults': timed()[0], 'pages': counts()['checked'], 'dice': log.dice(), 'thrown': thrown.ask()}
+
+
+def which_start(machine):
+    """It may not answer while a point of it is taken, and here points are taken all the time. So it is asked again."""
+    return waited(lambda: start_id(machine, 20), 60)
+
+
+def harmed(crowd):
+    """{process: what is wrong} of the machines. One that virtax started again looks well, but its monitor is another process."""
+    found = dict(crowd.wrong())
+    alive = vmms()
+    for process in crowd.all:
+        if process not in alive:
+            found[process] = f'its monitor is gone, or virtax started it again. {found.get(process, "")}'
+    return found
+
+
+def replace(crowd, processes, copies):
+    """Takes these machines away, and puts new ones in their place. Not while copies start: then nobody can tell which monitor is the new machine's."""
+    for process in processes:
+        copy = crowd.all.pop(process)
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(process, signal.SIGKILL)
+        put_away(copy)
+    if not copies:
+        crowd.fill()
+
+
+def one_update(folder, source, home, crowd, log, options, seconds, pages=20, most=300, **what):
+    """One update, and all that came of it, for each step of it. Code that was kept is taken away again at once, and what it did until then is the step `after`.
+    `home` is the machine all others come from, and what tells its start from another."""
+    before, steps, step, said, last, end_says = swap.read('brain'), {}, 'building', [], None, ''
+    case = {**what, 'seconds': seconds, 'pages': pages, 'most': most, 'machines': len(crowd.all) + 1}
     print('BEGIN', json.dumps(case), flush=True)
     case.update(result='unfinished', where='', steps=steps)
+    thrown = Thrown(name_for(source))
     began, ran = time.monotonic(), start(folder, source, '--seconds', seconds, '--pages', pages, '--most', most)
     limit = threading.Timer(2 * most + 400, ran.terminate)      # the exam, both trials, and the time to build
     limit.start()
 
     def add():
         nonlocal last
-        now = snapshot(log, name)
+        now = snapshot(log, thrown)
         if last:
             sums = steps.setdefault(step, dict.fromkeys(now, 0))
             for each in now:
-                sums[each] = None if None in (sums[each], now[each], last[each]) else round(sums[each] + now[each] - last[each], 1)
+                sums[each] = round(sums[each] + now[each] - last[each], 1)
         last = now
     try:
         add()
@@ -415,15 +458,20 @@ def one_update(folder, source, crowd, log, seconds, pages=20, most=300, **what):
         result = ('kept' if kept and ended == 0 else 'unfinished' if kept or ended not in (1, 2) or 'This command was stopped' in end_says else 'nothing tried' if ended == 2
                   else 'too few pages' if 'says too little' in end_says else 'called slow' if 'too slow' in end_says else 'went back for another reason' if 'an error for an answer' not in end_says
                   else 'caught' if what['code'] == 'bad' and during else 'blamed for nothing')
-        case.update(result=result, where='' if result in ('kept', 'nothing tried') else step, dice_during=during - steps.get('keeping', {}).get('dice', 0),
-                    dice_keeping=steps.get('keeping', {}).get('dice', 0), dice_after=steps.get('after', {}).get('dice', 0), update_s=round(time.monotonic() - began, 1))
-        wrong = crowd.wrong()
-        case['harmed'] = len(wrong)
+        keeping = steps.get('keeping', {}).get('dice', 0) if result == 'kept' else 0      # code that went back was still on trial then
+        case.update(result=result, where='' if result in ('kept', 'nothing tried') else step, dice_during=during - keeping, dice_keeping=keeping,
+                    dice_after=steps.get('after', {}).get('dice', 0), update_s=round(time.monotonic() - began, 1),
+                    on_trial={each: round(sum(steps.get(named, {}).get(each, 0) for named in ON_TRIAL), 1) for each in ('s', 'faults', 'pages', 'thrown')})
+        wrong = harmed(crowd)
+        good, more = goes_on(home[0])
+        now = which_start(home[0])
+        case.update(harmed=len(wrong), home=good and now == home[1])
     except BaseException:
         case['result'] = 'unfinished'
         raise
     finally:
         limit.cancel()
+        thrown.stop.set()
         if ran.poll() is None:
             ran.terminate()
         for named, each in steps.items():
@@ -435,21 +483,23 @@ def one_update(folder, source, crowd, log, seconds, pages=20, most=300, **what):
     else:      # kept or not is what this counts. But what it says must be true
         check('code is not blamed for what it did not do', case['result'] != 'blamed for nothing', end_says)
         check('code that did wrong during the update is not kept', not (case['result'] == 'kept' and case['dice_during']), case['dice_during'])
-    if what['code'] == 'bad' and case['result'] == 'kept' and case['dice_keeping'] + case['dice_after']:      # nothing looked any more, so this may be. They cannot go on
-        for process, _ in wrong:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(process, signal.SIGKILL)
-            put_away(crowd.all.pop(process))
+    if what['code'] == 'bad' and case['result'] == 'kept' and case['dice_keeping'] + case['dice_after']:      # nothing looked any more, so this may be
+        print(f'     machines harmed by code that was kept: {wrong}', flush=True)
     else:
         check('no machine noticed', not wrong, wrong)
+    check('the machine they all come from goes on, and was not started again', case['home'], f'{more}, {home[1]} -> {now}')
+    if not case['home']:
+        raise Failed('without that machine this server cannot go on')
+    replace(crowd, wrong, options.copies)
     return case
 
 
 def pilot(folder, to, machine, crowd, options):
-    source, log = dice(to, options.once_in, False), Log()
+    source, home, log = dice(to, options.once_in, False), (machine, which_start(machine)), Log()
+    check('the machine they all come from says which start it is', home[1])
     try:
         for seconds in (10, 60, 120, 120, 60, 10):
-            one_update(folder, source, crowd, log, seconds, code='right', copies=options.copies)
+            one_update(folder, source, home, crowd, log, options, seconds, code='right', copies=options.copies)
     finally:
         log.ended()
 
@@ -459,12 +509,14 @@ def pair(folder, to, machine, crowd, options):
     assert 10 < options.longer < options.longer_most, 'the longer trial must fit in --longer-most'
     print('PLAN', json.dumps({'server': options.server, 'start': options.start, 'pairs': options.pairs, 'once_in': options.once_in, 'copies': options.copies, 'arms': arms}), flush=True)
     codes, log, done = {'bad': dice(to, options.once_in, True), 'right': dice(to, options.once_in, False)}, Log(), 0
+    home = machine, which_start(machine)
+    check('the machine they all come from says which start it is', home[1])
     first, second = ('short', 'longer') if options.start == 'short' else ('longer', 'short')
     try:
         for number in range(options.pairs):
             for code, source in codes.items():
                 for arm in (first, second) if number % 2 == 0 else (second, first):
-                    one_update(folder, source, crowd, log, **arms[arm], code=code, pair=number, arm=arm)
+                    one_update(folder, source, home, crowd, log, options, **arms[arm], code=code, pair=number, arm=arm)
                     done += 1
     finally:
         log.ended()

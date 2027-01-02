@@ -46,7 +46,7 @@ jobs:
   test:
     needs: build
     runs-on: ubuntu-26.04
-    timeout-minutes: 75
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +59,7 @@ jobs:
       - run: proof/new-server.sh programs.tgz
       - run: module/live/build.sh ~/module
       - run: module/live/load.sh ~/module
-      - timeout-minutes: 60
+      - timeout-minutes: 150
         env:
           TEST: ${{ matrix.test }}
         run: |
