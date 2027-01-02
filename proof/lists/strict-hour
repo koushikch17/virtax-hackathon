@@ -1,0 +1,4 @@
+# The one-hour run once more, as proof/lists/last2, on the commit that adds attach.py on --strict. It attaches without --strict, so it shows that the usual way still works.
+at once 6
+4 80 stock proof/long.py --minutes 60 --away both --bad 90
+2 90 ours proof/long.py --minutes 60 --away both --bad 90 --heal --every-heal 120
